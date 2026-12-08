@@ -1,6 +1,4 @@
-import { diff as lineDiff } from "node:util";
-
-import type { Theme } from "@earendil-works/pi-coding-agent";
+import { generateDiffString, type Theme } from "@earendil-works/pi-coding-agent";
 
 import type { ToolDetails } from "./tool.ts";
 
@@ -12,26 +10,6 @@ const LABELS: Record<string, string> = {
 	switch_mode: "mode",
 	other: "tool",
 };
-
-const NO_NEWLINE = "\\ No newline at end of file";
-
-function linesOf(text: string): string[] {
-	if (text === "") return [];
-	const lines = text.replace(/\n$/, "").split("\n");
-	return text.endsWith("\n") ? lines : [...lines, NO_NEWLINE];
-}
-
-export function changedLines(oldText: string, newText: string) {
-	const before = linesOf(oldText);
-	const after = linesOf(newText);
-	// util.diff marks a line only in the first text 1 and a line only in the second -1.
-	// util.diff throws when both lists are empty, as for an empty file written empty.
-	const steps = before.length === 0 && after.length === 0 ? [] : lineDiff(before, after);
-	return {
-		removed: steps.flatMap(([op, line]) => (op === 1 ? [line] : [])),
-		added: steps.flatMap(([op, line]) => (op === -1 ? [line] : [])),
-	};
-}
 
 export function callLine(args: { kind: string; title: string }, theme: Paint): string {
 	const label = (Object.hasOwn(LABELS, args.kind) ? LABELS[args.kind] : undefined) ?? args.kind;
@@ -47,14 +25,19 @@ export function resultLines(
 	if (details.declined) return [theme.fg("warning", "declined")];
 	const failed = details.status === "failed";
 	const diffs = details.diffs.flatMap((diff) => {
-		const { added, removed } = changedLines(diff.oldText, diff.newText);
-		const header = `${theme.fg("muted", diff.path)} ${theme.fg("toolDiffAdded", `+${added.length}`)} ${theme.fg("toolDiffRemoved", `-${removed.length}`)}`;
+		// Rows use the format of Pi's edit card: `+N text`, `-N text`, ` N text`, and `...` for skipped lines.
+		const { diff: text } = generateDiffString(diff.oldText, diff.newText);
+		const rows = text === "" ? [] : text.split("\n");
+		const added = rows.filter((row) => row.startsWith("+")).length;
+		const removed = rows.filter((row) => row.startsWith("-")).length;
+		const header = `${theme.fg("muted", diff.path)} ${theme.fg("toolDiffAdded", `+${added}`)} ${theme.fg("toolDiffRemoved", `-${removed}`)}`;
 		if (!view.expanded) return [header];
-		return [
-			header,
-			...removed.map((line) => theme.fg("toolDiffRemoved", `- ${line}`)),
-			...added.map((line) => theme.fg("toolDiffAdded", `+ ${line}`)),
-		];
+		const painted = rows.map((row) => {
+			if (row.startsWith("+")) return theme.fg("toolDiffAdded", row);
+			if (row.startsWith("-")) return theme.fg("toolDiffRemoved", row);
+			return theme.fg("toolDiffContext", row);
+		});
+		return [header, ...painted];
 	});
 	const trimmed = details.output.trimEnd();
 	const output = trimmed === "" ? [] : trimmed.split("\n");
