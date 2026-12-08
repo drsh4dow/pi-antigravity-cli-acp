@@ -36,7 +36,7 @@ function registerMirrorTool(pi: ExtensionAPI, link: Antigravity) {
 		},
 		renderResult(result, view, theme, context) {
 			const text = reused(context.lastComponent);
-			text.setText(resultLines(result.details, view, theme).join("\n"));
+			text.setText(resultLines(result.details, view, theme, context).join("\n"));
 			return text;
 		},
 	});
